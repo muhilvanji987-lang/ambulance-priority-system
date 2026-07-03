@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dynamic Lane Reconfiguration — Ambulance Priority System</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0D1013;
+    --panel:#161B20;
+    --panel-2:#1D242B;
+    --line:#2A323A;
+    --amber:#F0A83C;
+    --red:#E5484D;
+    --green:#3FB27F;
+    --blue:#4C8DFF;
+    --lane:#E7E4DC;
+    --muted:#7C8592;
+    --text:#EDEFF2;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:'IBM Plex Sans',sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .mono{font-family:'IBM Plex Mono',monospace;}
+
+  header{
+    padding:22px 28px 18px;
+    border-bottom:1px solid var(--line);
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    flex-wrap:wrap;
+    gap:14px;
+  }
+  .brand{display:flex; align-items:center; gap:12px;}
+  .brand-mark{
+    width:34px;height:34px;border-radius:8px;
+    background:linear-gradient(135deg,var(--blue),#2C5FD6);
+    display:flex;align-items:center;justify-content:center;
+    font-weight:700; font-size:14px; color:#fff;
+  }
+  .brand-text h1{font-size:16px;margin:0;font-weight:600;letter-spacing:.2px;}
+  .brand-text p{margin:2px 0 0;font-size:12px;color:var(--muted);}
+
+  .status-row{display:flex; gap:10px; align-items:center; flex-wrap:wrap;}
+  .pill{
+    padding:6px 12px;border-radius:99px;font-size:12px;font-weight:600;
+    display:flex;align-items:center;gap:7px;
+    border:1px solid var(--line); background:var(--panel);
+    font-family:'IBM Plex Mono',monospace;
+  }
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--green);}
+  .pill.priority{border-color:var(--red); color:var(--red);}
+  .pill.priority .dot{background:var(--red); animation:pulse 1s infinite;}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.25;}}
+
+  main{
+    max-width:1240px; margin:0 auto; padding:26px 28px 60px;
+    display:grid; grid-template-columns:1.35fr 1fr; gap:22px;
+  }
+  @media (max-width:920px){ main{grid-template-columns:1fr;} }
+
+  .card{
+    background:var(--panel); border:1px solid var(--line); border-radius:14px;
+    padding:20px;
+  }
+  .card h2{font-size:12px; text-transform:uppercase; letter-spacing:1.2px; color:var(--muted); margin:0 0 14px; font-weight:600;}
+
+  /* --- Intersection map --- */
+  .stage{
+    position:relative; width:100%; aspect-ratio:1/1; max-width:520px; margin:0 auto;
+    background:#161A1E;
+    border-radius:10px;
+    overflow:hidden;
+  }
+  svg{width:100%; height:100%; display:block;}
+
+  .stats{display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:18px;}
+  .stat{background:var(--panel-2); border:1px solid var(--line); border-radius:10px; padding:12px 14px;}
+  .stat .num{font-family:'IBM Plex Mono',monospace; font-size:22px; font-weight:600;}
+  .stat .lbl{font-size:11px; color:var(--muted); margin-top:2px; text-transform:uppercase; letter-spacing:.6px;}
+  .stat.good .num{color:var(--green);}
+  .stat.bad .num{color:var(--red);}
+
+  /* --- Controls --- */
+  .btn-grid{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+  .btn{
+    background:var(--panel-2); border:1px solid var(--line); color:var(--text);
+    padding:12px 10px; border-radius:9px; font-size:13px; font-weight:600; cursor:pointer;
+    display:flex; align-items:center; justify-content:center; gap:8px;
+    transition:border-color .15s, transform .1s;
+  }
+  .btn:hover{border-color:var(--blue);}
+  .btn:active{transform:scale(.97);}
+  .btn:disabled{opacity:.4; cursor:not-allowed;}
+  .btn .arrow{font-size:15px;}
+
+  .reset-btn{
+    width:100%; margin-top:10px; background:transparent; border:1px dashed var(--line);
+    color:var(--muted); padding:10px; border-radius:9px; cursor:pointer; font-size:12px;
+  }
+  .reset-btn:hover{color:var(--text); border-color:var(--muted);}
+
+  /* --- Terminal log --- */
+  .terminal{
+    background:#0A0D10; border:1px solid var(--line); border-radius:10px;
+    height:260px; overflow-y:auto; padding:14px 16px; font-size:12.5px; line-height:1.7;
+  }
+  .terminal div{white-space:pre-wrap; word-break:break-word;}
+  .t-time{color:var(--muted);}
+  .t-info{color:#8AB4F8;}
+  .t-ok{color:var(--green);}
+  .t-warn{color:var(--amber);}
+  .t-alert{color:var(--red); font-weight:600;}
+  .cursor{display:inline-block; width:7px; height:13px; background:var(--green); vertical-align:middle; animation:pulse .9s infinite;}
+
+  footer{
+    max-width:1240px; margin:0 auto; padding:0 28px 40px; color:var(--muted); font-size:12px;
+  }
+
+  /* --- Details / portfolio section --- */
+  .details{
+    border-top:1px solid var(--line);
+    padding:50px 28px 20px;
+  }
+  .details-inner{
+    max-width:900px; margin:0 auto;
+    display:flex; flex-direction:column; gap:40px;
+  }
+  .d-block h2{
+    font-size:22px; margin:4px 0 12px; font-weight:600; letter-spacing:-.2px;
+  }
+  .d-block p{
+    color:#C7CCD3; font-size:14.5px; line-height:1.7; margin:0; max-width:70ch;
+  }
+  .d-eyebrow{
+    font-family:'IBM Plex Mono',monospace; font-size:11px; letter-spacing:1.4px;
+    text-transform:uppercase; color:var(--blue);
+  }
+  .d-table{
+    width:100%; border-collapse:collapse; margin-top:6px; font-size:13.5px;
+  }
+  .d-table th, .d-table td{
+    text-align:left; padding:10px 14px; border-bottom:1px solid var(--line);
+  }
+  .d-table th{
+    color:var(--muted); font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:.6px;
+  }
+  .d-table td{ color:#C7CCD3; }
+  .d-table tr:last-child td{ border-bottom:none; }
+
+  .d-list{
+    margin:0; padding-left:20px; color:#C7CCD3; font-size:14.5px; line-height:1.85;
+  }
+  .d-list li{ margin-bottom:4px; }
+  .d-list a{ color:var(--blue); }
+
+  .d-tags{ display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+  .d-tags span{
+    background:var(--panel-2); border:1px solid var(--line); color:#C7CCD3;
+    font-size:12.5px; padding:6px 12px; border-radius:99px; font-family:'IBM Plex Mono',monospace;
+  }
+
+  footer{
+    max-width:900px; margin:0 auto; padding:30px 28px 50px; color:var(--muted); font-size:12px;
+    border-top:1px solid var(--line); margin-top:10px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="brand-mark">AP</div>
+    <div class="brand-text">
+      <h1>Dynamic Lane Reconfiguration</h1>
+      <p>Software simulation · Ambulance Priority Traffic System</p>
+    </div>
+  </div>
+  <div class="status-row">
+    <div class="pill" id="statusPill"><span class="dot"></span><span id="statusText">NORMAL CYCLE</span></div>
+    <div class="pill">ELAPSED <span id="clock" class="mono">00:00</span></div>
+  </div>
+</header>
+
+<main>
+  <div class="card">
+    <h2>Intersection — live state</h2>
+    <div class="stage">
+      <svg viewBox="0 0 400 400">
+        <!-- roads -->
+        <rect x="0" y="150" width="400" height="100" fill="#20262C"/>
+        <rect x="150" y="0" width="100" height="400" fill="#20262C"/>
+        <!-- lane dashes horizontal -->
+        <g stroke="#3A434D" stroke-width="3" stroke-dasharray="10 8">
+          <line x1="0" y1="200" x2="150" y2="200"/>
+          <line x1="250" y1="200" x2="400" y2="200"/>
+        </g>
+        <!-- lane dashes vertical -->
+        <g stroke="#3A434D" stroke-width="3" stroke-dasharray="10 8">
+          <line x1="200" y1="0" x2="200" y2="150"/>
+          <line x1="200" y1="250" x2="200" y2="400"/>
+        </g>
+
+        <!-- gates (lane barriers) -->
+        <rect id="gateN" x="182" y="150" width="16" height="0" fill="var(--blue)" opacity="0"/>
+        <rect id="gateS" x="202" y="250" width="16" height="0" fill="var(--blue)" opacity="0"/>
+        <rect id="gateE" x="250" y="182" width="0" height="16" fill="var(--blue)" opacity="0"/>
+        <rect id="gateW" x="150" y="202" width="0" height="16" fill="var(--blue)" opacity="0"/>
+
+        <!-- signals -->
+        <g id="sigN" transform="translate(178,120)"><circle r="10" fill="var(--red)"/></g>
+        <g id="sigS" transform="translate(222,280)"><circle r="10" fill="var(--red)"/></g>
+        <g id="sigE" transform="translate(280,222)"><circle r="10" fill="var(--red)"/></g>
+        <g id="sigW" transform="translate(120,178)"><circle r="10" fill="var(--red)"/></g>
+
+        <!-- direction labels -->
+        <g class="mono" fill="#7C8592" font-size="11" font-family="IBM Plex Mono, monospace">
+          <text x="192" y="35" text-anchor="middle">N</text>
+          <text x="192" y="380" text-anchor="middle">S</text>
+          <text x="365" y="196" text-anchor="middle">E</text>
+          <text x="20" y="196" text-anchor="middle">W</text>
+        </g>
+
+        <!-- ambulance icon (hidden until triggered) -->
+        <g id="ambulance" opacity="0">
+          <rect x="-13" y="-8" width="26" height="16" rx="3" fill="#fff"/>
+          <rect x="-13" y="-8" width="26" height="5" fill="var(--red)"/>
+          <rect x="-3" y="-4" width="6" height="6" fill="var(--red)"/>
+        </g>
+      </svg>
+    </div>
+
+    <div class="stats">
+      <div class="stat">
+        <div class="num mono" id="cycleStat">4</div>
+        <div class="lbl">Vehicles queued (sim)</div>
+      </div>
+      <div class="stat good">
+        <div class="num mono" id="avgResponse">—</div>
+        <div class="lbl">Last priority clear time</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Trigger ambulance detection</h2>
+    <div class="btn-grid">
+      <button class="btn" onclick="triggerAmbulance('N')"><span class="arrow">↓</span> From North</button>
+      <button class="btn" onclick="triggerAmbulance('S')"><span class="arrow">↑</span> From South</button>
+      <button class="btn" onclick="triggerAmbulance('E')"><span class="arrow">←</span> From East</button>
+      <button class="btn" onclick="triggerAmbulance('W')"><span class="arrow">→</span> From West</button>
+    </div>
+    <button class="reset-btn" onclick="resetSim()">Reset simulation</button>
+
+    <h2 style="margin-top:22px;">System log</h2>
+    <div class="terminal mono" id="terminal"></div>
+  </div>
+</main>
+
+<section class="details">
+  <div class="details-inner">
+
+    <div class="d-block">
+      <span class="d-eyebrow">Overview</span>
+      <h2>About this project</h2>
+      <p>This is a smart traffic management system that gives ambulances priority access at road intersections by dynamically controlling traffic signals and reconfiguring lane access in real time. It began as an embedded systems prototype built in <strong>Tinkercad</strong>, using simulated IR/ultrasonic sensors and an Arduino to detect an approaching ambulance and override standard signal timing. This page is a full software re-implementation of that same control logic — a finite-state controller written in vanilla JavaScript — so it can be run, tested, and demonstrated by anyone with a browser, no hardware required.</p>
+    </div>
+
+    <div class="d-block">
+      <span class="d-eyebrow">Problem</span>
+      <h2>Why this matters</h2>
+      <p>Traditional traffic signals run on fixed timers with no awareness of emergency vehicles. Every second an ambulance waits at a red light adds to emergency response time and increases risk. This project demonstrates how sensor-driven priority control can reduce that delay automatically, without relying on the ambulance driver to run the light.</p>
+    </div>
+
+    <div class="d-block">
+      <span class="d-eyebrow">Hardware → Software</span>
+      <h2>How the original build translates</h2>
+      <table class="d-table">
+        <tr><th>Tinkercad / Arduino component</th><th>Software equivalent (this page)</th></tr>
+        <tr><td>IR / ultrasonic sensor</td><td>Simulated detection event (direction buttons)</td></tr>
+        <tr><td>Arduino decision logic</td><td>JavaScript finite-state machine</td></tr>
+        <tr><td>Traffic signal LEDs</td><td>Animated SVG signal states</td></tr>
+        <tr><td>Servo-actuated lane gate</td><td>Dynamic SVG lane-gate open/close logic</td></tr>
+        <tr><td>Serial monitor output</td><td>Live timestamped system log panel</td></tr>
+      </table>
+    </div>
+
+    <div class="d-block">
+      <span class="d-eyebrow">How it works</span>
+      <h2>Control flow</h2>
+      <ol class="d-list">
+        <li>Normal cycle alternates N/S and E/W green phases on a fixed timer.</li>
+        <li>A detection event on any approach immediately halts the normal cycle.</li>
+        <li>The controller sets that approach to green and every other approach to red.</li>
+        <li>The corresponding lane gate opens, giving the ambulance a clear path.</li>
+        <li>Once the ambulance clears the intersection, the gate closes and the normal cycle resumes.</li>
+        <li>Every step is logged with a timestamp, mirroring the serial monitor output of the original embedded version.</li>
+      </ol>
+    </div>
+
+    <div class="d-block">
+      <span class="d-eyebrow">Skills demonstrated</span>
+      <h2>What this project shows</h2>
+      <div class="d-tags">
+        <span>Embedded systems (Tinkercad / Arduino)</span>
+        <span>Finite-state machine design</span>
+        <span>JavaScript</span>
+        <span>SVG animation</span>
+        <span>Real-time UI / live logging</span>
+        <span>Hardware-to-software translation</span>
+        <span>Git &amp; GitHub Pages deployment</span>
+      </div>
+    </div>
+
+    <div class="d-block">
+      <span class="d-eyebrow">Credits</span>
+      <h2>Contributors</h2>
+      <ul class="d-list">
+        <li><strong>E. Sankar</strong> — project design, original Tinkercad prototype, and software re-implementation</li>
+        <li><strong>Vanji Muthu P</strong> — collaborator — <a href="https://github.com/muhilvanji987-lang" style="color:var(--blue);">github.com/muhilvanji987-lang</a></li>
+      </ul>
+    </div>
+
+  </div>
+</section>
+
+<footer>
+  Software re-implementation of a Tinkercad/Arduino embedded prototype. State machine, priority override, and dynamic lane-gate logic run entirely client-side in JavaScript — no hardware required.
+</footer>
+
+<script>
+const dirs = ['N','S','E','W'];
+const gates = {N:'gateN', S:'gateS', E:'gateE', W:'gateW'};
+const sigs = {N:'sigN', S:'sigS', E:'sigE', W:'sigW'};
+let cycleIndex = 0; // 0 = N/S green, 1 = E/W green
+let priorityActive = false;
+let startTime = Date.now();
+let cycleTimer = null;
+let clockTimer = null;
+
+function log(msg, cls){
+  const t = document.getElementById('terminal');
+  const time = new Date().toISOString().substr(11,8);
+  const line = document.createElement('div');
+  line.innerHTML = `<span class="t-time">[${time}]</span> <span class="${cls||'t-info'}">${msg}</span>`;
+  t.appendChild(line);
+  t.scrollTop = t.scrollHeight;
+}
+
+function setSignal(dir, color){
+  const el = document.querySelector(`#${sigs[dir]} circle`);
+  el.setAttribute('fill', color === 'green' ? 'var(--green)' : color === 'amber' ? 'var(--amber)' : 'var(--red)');
+}
+
+function normalCycle(){
+  if(priorityActive) return;
+  cycleIndex = 1 - cycleIndex;
+  if(cycleIndex === 0){
+    setSignal('N','green'); setSignal('S','green');
+    setSignal('E','red'); setSignal('W','red');
+    log('Normal cycle: N/S green, E/W red', 't-info');
+  } else {
+    setSignal('N','red'); setSignal('S','red');
+    setSignal('E','green'); setSignal('W','green');
+    log('Normal cycle: E/W green, N/S red', 't-info');
+  }
+}
+
+function openGate(dir){
+  const g = document.getElementById(gates[dir]);
+  g.setAttribute('opacity','1');
+  if(dir==='N'||dir==='S') g.setAttribute('height','100');
+  else g.setAttribute('width','100');
+  if(dir==='N') g.setAttribute('y','50');
+  if(dir==='E') g.setAttribute('x','250');
+}
+function closeGate(dir){
+  const g = document.getElementById(gates[dir]);
+  g.setAttribute('opacity','0');
+  if(dir==='N'||dir==='S') g.setAttribute('height','0');
+  else g.setAttribute('width','0');
+}
+
+function moveAmbulance(dir, cb){
+  const amb = document.getElementById('ambulance');
+  const paths = {
+    N:[[192,-20],[192,200]],
+    S:[[192,420],[192,200]],
+    E:[[420,196],[200,196]],
+    W:[[-20,196],[200,196]],
+  };
+  const [from,to] = paths[dir];
+  amb.setAttribute('transform', `translate(${from[0]},${from[1]})`);
+  amb.setAttribute('opacity','1');
+  let start = null;
+  const dur = 1800;
+  function frame(ts){
+    if(!start) start = ts;
+    const p = Math.min((ts-start)/dur, 1);
+    const x = from[0] + (to[0]-from[0])*p;
+    const y = from[1] + (to[1]-from[1])*p;
+    amb.setAttribute('transform', `translate(${x},${y})`);
+    if(p<1) requestAnimationFrame(frame);
+    else { amb.setAttribute('opacity','0'); cb && cb(); }
+  }
+  requestAnimationFrame(frame);
+}
+
+function triggerAmbulance(dir){
+  if(priorityActive) return;
+  priorityActive = true;
+  clearInterval(cycleTimer);
+
+  const pill = document.getElementById('statusPill');
+  const statusText = document.getElementById('statusText');
+  pill.classList.add('priority');
+  statusText.textContent = 'PRIORITY OVERRIDE — ' + dir;
+
+  const t0 = Date.now();
+  log(`Sensor event: ambulance detected approaching from ${dir}`, 't-alert');
+  log(`Priority controller: computing override for direction ${dir}`, 't-info');
+
+  setTimeout(()=>{
+    dirs.forEach(d => setSignal(d, d===dir ? 'green' : 'red'));
+    log(`Signal override applied: ${dir} → GREEN, all others → RED`, 't-warn');
+    openGate(dir);
+    log(`Lane actuator: reserved lane opened on ${dir} approach`, 't-warn');
+
+    moveAmbulance(dir, ()=>{
+      const elapsed = ((Date.now()-t0)/1000).toFixed(1);
+      log(`Ambulance cleared the intersection in ${elapsed}s`, 't-ok');
+      document.getElementById('avgResponse').textContent = elapsed + 's';
+      closeGate(dir);
+      log(`Lane actuator: reserved lane closed, intersection returning to normal cycle`, 't-info');
+      priorityActive = false;
+      pill.classList.remove('priority');
+      statusText.textContent = 'NORMAL CYCLE';
+      normalCycle();
+      cycleTimer = setInterval(normalCycle, 4000);
+    });
+  }, 500);
+}
+
+function resetSim(){
+  clearInterval(cycleTimer);
+  priorityActive = false;
+  document.getElementById('terminal').innerHTML = '';
+  document.getElementById('avgResponse').textContent = '—';
+  document.getElementById('statusPill').classList.remove('priority');
+  document.getElementById('statusText').textContent = 'NORMAL CYCLE';
+  startTime = Date.now();
+  log('System initialized. Monitoring 4 approach sensors (N, S, E, W).', 't-ok');
+  cycleIndex = 1;
+  normalCycle();
+  cycleTimer = setInterval(normalCycle, 4000);
+}
+
+clockTimer = setInterval(()=>{
+  const s = Math.floor((Date.now()-startTime)/1000);
+  const mm = String(Math.floor(s/60)).padStart(2,'0');
+  const ss = String(s%60).padStart(2,'0');
+  document.getElementById('clock').textContent = `${mm}:${ss}`;
+}, 1000);
+
+resetSim();
+</script>
+</body>
+</html>
